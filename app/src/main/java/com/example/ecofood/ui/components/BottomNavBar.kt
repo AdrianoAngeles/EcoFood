@@ -56,7 +56,8 @@ val itemsBottomNav = listOf(
 fun BottomNavBar(
     rutaActual: String,
     onItemClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    habilitado: Boolean = true
 ) {
     NavigationBar(
         modifier = modifier,
@@ -68,6 +69,7 @@ fun BottomNavBar(
 
             NavigationBarItem(
                 selected = seleccionado,
+                enabled = habilitado,
                 onClick = { onItemClick(item.ruta) },
                 icon = {
                     Icon(

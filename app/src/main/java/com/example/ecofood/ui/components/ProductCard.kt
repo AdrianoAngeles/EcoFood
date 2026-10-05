@@ -37,18 +37,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.ecofood.ui.theme.IconoPorVencer
 import com.example.ecofood.ui.theme.IconoVencido
 import com.example.ecofood.ui.theme.IconoVigente
-
-enum class EstadoProducto {
-    VENCIDO,
-    POR_VENCER,
-    VIGENTE
-}
-
-fun calcularEstado(diasRestantes: Int): EstadoProducto = when {
-    diasRestantes <= 0 -> EstadoProducto.VENCIDO
-    diasRestantes <= 30 -> EstadoProducto.POR_VENCER
-    else -> EstadoProducto.VIGENTE
-}
+import com.example.ecofood.data.model.EstadoProducto
+import com.example.ecofood.data.model.calcularEstado
+import com.example.ecofood.data.model.mensajeVencimiento
 
 fun iconoSegunEstado(estado: EstadoProducto): ImageVector = when (estado) {
     EstadoProducto.VENCIDO -> Icons.Default.Error
@@ -84,10 +75,7 @@ fun ProductCard(
         EstadoProducto.VIGENTE -> TextoVigente
     }
 
-    val textoVencimiento = when {
-        diasRestantes <= 0 -> "Producto vencido"
-        else -> "Vence en $diasRestantes días"
-    }
+    val textoVencimiento = mensajeVencimiento(diasRestantes)
 
     Card(
         modifier = modifier.fillMaxWidth(),

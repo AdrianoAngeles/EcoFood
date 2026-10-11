@@ -1,10 +1,14 @@
 package com.example.ecofood
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,9 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +29,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ecofood.data.local.AppDatabase
+import com.example.ecofood.data.remote.PreferenciasServidor
 import com.example.ecofood.data.repository.ProductoRepository
 import com.example.ecofood.ui.components.BottomNavBar
 import com.example.ecofood.ui.screens.home.HomeScreen
@@ -49,15 +56,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
         val db = AppDatabase.obtenerInstancia(applicationContext)
+        val preferencias = PreferenciasServidor(applicationContext)
+
         val factory = viewModelFactory {
             initializer {
-                ProductoViewModel(ProductoRepository(db.productoDao()))
+                ProductoViewModel(
+                    repositorio = ProductoRepository(
+                        db.productoDao(),
+                        preferencias.leer()
+                    ),
+                    preferencias = preferencias
+                )
             }
         }
+
         setContent {
             EcoFoodTheme {
-                val productoViewModel: ProductoViewModel = viewModel(factory = factory)
+                val productoViewModel: ProductoViewModel =
+                    viewModel(factory = factory)
+
                 EcoFoodApp(productoViewModel, lifecycle)
             }
         }
@@ -65,12 +84,59 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
+fun EcoFoodApp(
+    viewModel: ProductoViewModel,
+    lifecycle: Lifecycle
+) {
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
-    var rutaActual by rememberSaveable { mutableStateOf("home") }
-    var editarId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    var rutaActual by rememberSaveable {
+        mutableStateOf("home")
+    }
+    var editarId by rememberSaveable {
+        mutableStateOf<Long?>(null)
+    }
+
     val snackbar = remember { SnackbarHostState() }
-    val ocupado = estado.guardando || estado.eliminandoId != null
+    val ocupado = estado.guardando ||
+            estado.eliminandoId != null ||
+            estado.conectando
+
+    val contexto = LocalContext.current
+
+    var conexionPendiente by remember {
+        mutableStateOf<Pair<String, String>?>(null)
+    }
+
+    val permiso = "android.permission.ACCESS_LOCAL_NETWORK"
+
+    val solicitarPermiso = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        val datos = conexionPendiente
+        conexionPendiente = null
+
+        if (concedido && datos != null) {
+            viewModel.conectarServidor(datos.first, datos.second)
+        } else {
+            viewModel.informarPermisoDenegado()
+        }
+    }
+
+    val conectar: (String, String) -> Unit = { url, id ->
+        if (
+            Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(
+                contexto,
+                permiso
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            conexionPendiente = url to id
+            solicitarPermiso.launch(permiso)
+        } else {
+            viewModel.conectarServidor(url, id)
+        }
+    }
 
     DisposableEffect(lifecycle, viewModel) {
         val observer = LifecycleEventObserver { _, evento ->
@@ -78,9 +144,14 @@ fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
                 viewModel.actualizarFecha()
             }
         }
+
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+
+        onDispose {
+            lifecycle.removeObserver(observer)
+        }
     }
+
     LaunchedEffect(estado.guardadoId) {
         if (estado.guardadoId != null) {
             viewModel.consumirGuardado()
@@ -88,15 +159,24 @@ fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
             rutaActual = "products"
         }
     }
+
     LaunchedEffect(viewModel) {
-        viewModel.uiState.map { it.mensaje }.filterNotNull().collect { mensaje ->
-            viewModel.consumirMensaje()
-            snackbar.showSnackbar(mensaje)
-        }
+        viewModel.uiState
+            .map { it.mensaje }
+            .filterNotNull()
+            .collect { mensaje ->
+                viewModel.consumirMensaje()
+                snackbar.showSnackbar(mensaje)
+            }
     }
+
     BackHandler(enabled = rutaActual != "home") {
         if (!ocupado) {
-            rutaActual = if (rutaActual == "add_product") "products" else "home"
+            rutaActual = if (rutaActual == "add_product") {
+                "products"
+            } else {
+                "home"
+            }
             editarId = null
         }
     }
@@ -112,7 +192,11 @@ fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             BottomNavBar(
-                rutaActual = if (rutaActual == "add_product") "products" else rutaActual,
+                rutaActual = if (rutaActual == "add_product") {
+                    "products"
+                } else {
+                    rutaActual
+                },
                 habilitado = !ocupado,
                 onItemClick = { nuevaRuta ->
                     editarId = null
@@ -123,14 +207,19 @@ fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
         }
     ) { innerPadding ->
         val modifier = Modifier.padding(innerPadding)
+
         when (rutaActual) {
             "home" -> HomeScreen(
                 estado = estado,
                 modifier = modifier,
-                onVerTodos = { viewModel.actualizarFecha(); rutaActual = "products" },
+                onVerTodos = {
+                    viewModel.actualizarFecha()
+                    rutaActual = "products"
+                },
                 onAgregarProducto = abrirFormulario,
-                onReintentar = viewModel::cargarProductos
+                onReintentar = { viewModel.cargarProductos() }
             )
+
             "products" -> ProductsScreen(
                 estado = estado,
                 modifier = modifier,
@@ -141,18 +230,55 @@ fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
                     rutaActual = "add_product"
                 },
                 onEliminar = viewModel::eliminarProducto,
-                onReintentar = viewModel::cargarProductos
+                onConsumido = viewModel::marcarConsumido,
+                onReintentar = { viewModel.cargarProductos() }
             )
-            "notifications" -> NotificationsScreen(estado = estado, modifier = modifier, onReintentar = viewModel::cargarProductos)
-            "profile" -> ProfileScreen(modifier = modifier)
+
+            "notifications" -> NotificationsScreen(
+                estado = estado,
+                modifier = modifier,
+                onReintentar = { viewModel.cargarProductos() }
+            )
+
+            "profile" -> ProfileScreen(
+                estado = estado,
+                modifier = modifier,
+                onConectar = conectar,
+                onUsarLocal = viewModel::usarInventarioLocal,
+                onVerProductos = {
+                    viewModel.actualizarFecha()
+                    rutaActual = "products"
+                },
+                onVerNotificaciones = {
+                    viewModel.actualizarFecha()
+                    rutaActual = "notifications"
+                }
+            )
+
             "add_product" -> {
-                val productoEditar = estado.productos.firstOrNull { it.id == editarId }
+                val productoEditar = estado.productos.firstOrNull {
+                    it.id == editarId
+                }
+
                 if (editarId != null && estado.cargando) {
-                    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    Box(
+                        modifier = modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
                 } else if (editarId != null && productoEditar == null) {
                     Column(modifier = modifier) {
                         Text("No se encontró el producto que querías editar.")
-                        TextButton(onClick = { editarId = null; rutaActual = "products" }) { Text("Volver a Mis Productos") }
+
+                        TextButton(
+                            onClick = {
+                                editarId = null
+                                rutaActual = "products"
+                            }
+                        ) {
+                            Text("Volver a Mis Productos")
+                        }
                     }
                 } else {
                     AddProductScreen(
@@ -162,9 +288,19 @@ fun EcoFoodApp(viewModel: ProductoViewModel, lifecycle: Lifecycle) {
                         errorGeneral = estado.errorFormulario,
                         guardando = estado.guardando,
                         alGuardar = { nombre, categoria, cantidad, fecha, nota ->
-                            viewModel.guardarProducto(productoEditar, nombre, categoria, cantidad, fecha, nota)
+                            viewModel.guardarProducto(
+                                productoEditar,
+                                nombre,
+                                categoria,
+                                cantidad,
+                                fecha,
+                                nota
+                            )
                         },
-                        alVolver = { editarId = null; rutaActual = "products" }
+                        alVolver = {
+                            editarId = null
+                            rutaActual = "products"
+                        }
                     )
                 }
             }

@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ecofood.data.model.EstadoProducto
-import com.example.ecofood.data.model.calcularEstado
 import com.example.ecofood.data.model.diasParaVencer
 import com.example.ecofood.ui.components.ProductCard
 import com.example.ecofood.ui.screens.products.ProductosUiState
@@ -39,10 +38,18 @@ fun HomeScreen(
     onVerTodos: () -> Unit = {},
     onReintentar: () -> Unit = {}
 ) {
-    val estados = estado.productos.map { calcularEstado(diasParaVencer(it.fechaVencimiento, estado.fechaHoy)) }
+    val estados = estado.productos.map {
+        estado.estadoDe(it)
+    }
+
     val proximos = estado.productos.filter {
-        calcularEstado(diasParaVencer(it.fechaVencimiento, estado.fechaHoy)) == EstadoProducto.POR_VENCER
+        estado.estadoDe(it) == EstadoProducto.POR_VENCER
     }.take(3)
+
+    val habilitado = !estado.cargando &&
+            !estado.guardando &&
+            estado.eliminandoId == null &&
+            !estado.conectando
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -50,60 +57,145 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("EcoFood", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "EcoFood",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+
             Text("Organiza tus alimentos y evita el desperdicio")
+
+            Text(
+                if (estado.conexion == null) {
+                    "Inventario de este dispositivo"
+                } else {
+                    "Inventario del servidor · usuario ${estado.conexion.idUsuario}"
+                }
+            )
+
+            if (estado.conexion != null) {
+                TextButton(
+                    onClick = onReintentar,
+                    enabled = habilitado
+                ) {
+                    Text("Actualizar desde el servidor")
+                }
+            }
         }
+
         item {
             Button(
                 onClick = onAgregarProducto,
-                enabled = estado.eliminandoId == null,
+                enabled = habilitado,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = EcoVerde, contentColor = Color.White)
-            ) { Text("+ Agregar producto") }
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EcoVerde,
+                    contentColor = Color.White
+                )
+            ) {
+                Text("+ Agregar producto")
+            }
         }
+
         if (estado.cargando) {
-            item { CircularProgressIndicator() }
+            item {
+                CircularProgressIndicator()
+            }
         }
+
         if (estado.errorLista != null) {
             item {
-                Text(estado.errorLista, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onReintentar) { Text("Reintentar") }
+                Text(
+                    text = estado.errorLista,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = onReintentar) {
+                    Text("Reintentar")
+                }
             }
         }
+
         if (!estado.cargando && estado.errorLista == null) {
             item {
-                Text("Resumen de tus productos", style = MaterialTheme.typography.titleMedium)
-                Text("Vigentes: ${estados.count { it == EstadoProducto.VIGENTE }}")
-                Text("Próximos a vencer: ${estados.count { it == EstadoProducto.POR_VENCER }}")
-                Text("Vencidos: ${estados.count { it == EstadoProducto.VENCIDO }}")
+                Text(
+                    text = "Resumen de tus productos",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Text(
+                    "Vigentes: ${estados.count { it == EstadoProducto.VIGENTE }}"
+                )
+                Text(
+                    "Próximos a vencer: ${estados.count { it == EstadoProducto.POR_VENCER }}"
+                )
+                Text(
+                    "Vencidos: ${estados.count { it == EstadoProducto.VENCIDO }}"
+                )
+
+                if (estado.conexion != null) {
+                    Text(
+                        "Consumidos: ${estados.count { it == EstadoProducto.CONSUMIDO }}"
+                    )
+                }
             }
         }
-        item { Text("Productos próximos a vencer", style = MaterialTheme.typography.titleLarge) }
-        if (!estado.cargando && estado.errorLista == null && proximos.isEmpty()) {
+
+        item {
+            Text(
+                text = "Productos próximos a vencer",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+
+        if (
+            !estado.cargando &&
+            estado.errorLista == null &&
+            proximos.isEmpty()
+        ) {
             item {
-                Text(if (estado.productos.isEmpty()) "Agrega tu primer producto para verlo aquí." else "No tienes productos próximos a vencer.")
+                Text(
+                    if (estado.productos.isEmpty()) {
+                        "Agrega tu primer producto para verlo aquí."
+                    } else {
+                        "No tienes productos próximos a vencer."
+                    }
+                )
             }
         }
+
         items(proximos, key = { it.id }) { producto ->
             ProductCard(
                 nombreProducto = producto.nombre,
                 categoria = producto.categoria,
                 cantidad = producto.cantidad,
-                diasRestantes = diasParaVencer(producto.fechaVencimiento, estado.fechaHoy)
+                diasRestantes = diasParaVencer(
+                    producto.fechaVencimiento,
+                    estado.fechaHoy
+                ),
+                estadoServidor = estado.estadoDe(producto)
             )
         }
+
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { onVerTodos() }.padding(vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onVerTodos() }
+                    .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Ver todos Mis Productos",
+                    text = "Ver todos Mis Productos",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Ir a Mis Productos", tint = MaterialTheme.colorScheme.primary)
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Ir a Mis Productos",
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }

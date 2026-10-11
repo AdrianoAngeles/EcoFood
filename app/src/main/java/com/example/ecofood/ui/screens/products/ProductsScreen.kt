@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.ecofood.data.local.Producto
+import com.example.ecofood.data.model.EstadoProducto
 import com.example.ecofood.data.model.diasParaVencer
 import com.example.ecofood.ui.components.ProductCard
 
@@ -32,11 +33,27 @@ fun ProductsScreen(
     onAgregar: () -> Unit,
     onEditar: (Producto) -> Unit,
     onEliminar: (Producto) -> Unit,
-    onReintentar: () -> Unit
+    onReintentar: () -> Unit,
+    onConsumido: (Producto) -> Unit = {}
 ) {
-    var eliminarId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val productoEliminar = estado.productos.firstOrNull { it.id == eliminarId }
-    val habilitado = !estado.guardando && estado.eliminandoId == null
+    var eliminarId by rememberSaveable {
+        mutableStateOf<Long?>(null)
+    }
+    var consumirId by rememberSaveable {
+        mutableStateOf<Long?>(null)
+    }
+
+    val productoConsumir = estado.productos.firstOrNull {
+        it.id == consumirId
+    }
+    val productoEliminar = estado.productos.firstOrNull {
+        it.id == eliminarId
+    }
+
+    val habilitado = !estado.guardando &&
+            estado.eliminandoId == null &&
+            !estado.conectando &&
+            !estado.cargando
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -44,39 +61,124 @@ fun ProductsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Mis Productos", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "Mis Productos",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+
             Text("${estado.productos.size} productos registrados")
+
+            Text(
+                if (estado.conexion == null) {
+                    "Inventario de este dispositivo"
+                } else {
+                    "Inventario del servidor · usuario ${estado.conexion.idUsuario}"
+                }
+            )
+
+            if (estado.conexion != null) {
+                TextButton(
+                    onClick = onReintentar,
+                    enabled = habilitado
+                ) {
+                    Text("Actualizar desde el servidor")
+                }
+            }
         }
+
         item {
-            Button(onClick = onAgregar, enabled = habilitado, modifier = Modifier.fillMaxWidth()) { Text("+ Agregar producto") }
+            Button(
+                onClick = onAgregar,
+                enabled = habilitado,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("+ Agregar producto")
+            }
         }
+
         if (estado.cargando) {
-            item { CircularProgressIndicator() }
+            item {
+                CircularProgressIndicator()
+            }
         }
+
         if (estado.errorLista != null) {
             item {
-                Text(estado.errorLista, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onReintentar) { Text("Reintentar") }
+                Text(
+                    text = estado.errorLista,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = onReintentar) {
+                    Text("Reintentar")
+                }
             }
         } else if (!estado.cargando && estado.productos.isEmpty()) {
-            item { Text("Todavía no tienes productos. Agrega tu primer alimento.") }
+            item {
+                Text("Todavía no tienes productos. Agrega tu primer alimento.")
+            }
         }
+
         items(estado.productos, key = { it.id }) { producto ->
             Column {
                 ProductCard(
                     nombreProducto = producto.nombre,
                     categoria = producto.categoria,
                     cantidad = producto.cantidad,
-                    diasRestantes = diasParaVencer(producto.fechaVencimiento, estado.fechaHoy)
+                    diasRestantes = diasParaVencer(
+                        producto.fechaVencimiento,
+                        estado.fechaHoy
+                    ),
+                    estadoServidor = estado.estadoDe(producto)
                 )
-                if (producto.nota.isNotBlank()) {
-                    Text("Nota: ${producto.nota}", style = MaterialTheme.typography.bodySmall)
+
+                if (estado.conexion != null) {
+                    Text(
+                        text = "ID del alimento: ${producto.id}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { onEditar(producto) }, enabled = habilitado) { Text("Editar") }
-                    TextButton(onClick = { eliminarId = producto.id }, enabled = habilitado) {
+
+                if (producto.nota.isNotBlank()) {
+                    Text(
+                        text = "Nota: ${producto.nota}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    if (
+                        estado.conexion != null &&
+                        estado.estadoDe(producto) != EstadoProducto.CONSUMIDO
+                    ) {
+                        TextButton(
+                            onClick = { consumirId = producto.id },
+                            enabled = habilitado
+                        ) {
+                            Text("Consumido")
+                        }
+                    }
+
+                    TextButton(
+                        onClick = { onEditar(producto) },
+                        enabled = habilitado
+                    ) {
+                        Text("Editar")
+                    }
+
+                    TextButton(
+                        onClick = { eliminarId = producto.id },
+                        enabled = habilitado
+                    ) {
                         Text(
-                            if (estado.eliminandoId == producto.id) "Eliminando…" else "Eliminar",
+                            text = if (estado.eliminandoId == producto.id) {
+                                "Eliminando…"
+                            } else {
+                                "Eliminar"
+                            },
                             color = MaterialTheme.colorScheme.error
                         )
                     }
@@ -85,15 +187,61 @@ fun ProductsScreen(
         }
     }
 
+    if (productoConsumir != null) {
+        AlertDialog(
+            onDismissRequest = { consumirId = null },
+            title = { Text("Marcar como consumido") },
+            text = {
+                Text(
+                    "¿Ya consumiste ${productoConsumir.nombre}? " +
+                            "Se quitará de las alertas de vencimiento."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        consumirId = null
+                        onConsumido(productoConsumir)
+                    },
+                    enabled = habilitado
+                ) {
+                    Text("Confirmar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { consumirId = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     if (productoEliminar != null) {
         AlertDialog(
             onDismissRequest = { eliminarId = null },
             title = { Text("Eliminar producto") },
-            text = { Text("¿Quieres eliminar ${productoEliminar.nombre} de tus productos?") },
-            confirmButton = {
-                TextButton(onClick = { eliminarId = null; onEliminar(productoEliminar) }, enabled = habilitado) { Text("Eliminar") }
+            text = {
+                Text(
+                    "¿Quieres eliminar ${productoEliminar.nombre} " +
+                            "de tus productos?"
+                )
             },
-            dismissButton = { TextButton(onClick = { eliminarId = null }) { Text("Cancelar") } }
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        eliminarId = null
+                        onEliminar(productoEliminar)
+                    },
+                    enabled = habilitado
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { eliminarId = null }) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 }

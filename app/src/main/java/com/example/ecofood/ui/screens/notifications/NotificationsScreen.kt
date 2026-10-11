@@ -12,9 +12,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.ecofood.data.model.diasParaVencer
-import com.example.ecofood.data.model.calcularEstado
 import com.example.ecofood.data.model.EstadoProducto
+import com.example.ecofood.data.model.diasParaVencer
 import com.example.ecofood.ui.components.ProductCard
 import com.example.ecofood.ui.screens.products.ProductosUiState
 
@@ -25,34 +24,58 @@ fun NotificationsScreen(
     onReintentar: () -> Unit = {}
 ) {
     val alertas = estado.productos.filter {
-        calcularEstado(diasParaVencer(it.fechaVencimiento, estado.fechaHoy)) != EstadoProducto.VIGENTE
+        estado.estadoDe(it) in listOf(
+            EstadoProducto.POR_VENCER,
+            EstadoProducto.VENCIDO
+        )
     }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Alertas de vencimiento", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "Alertas de vencimiento",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
             Text("Revisa los alimentos próximos a vencer y los vencidos.")
         }
+
         if (estado.cargando) {
-            item { CircularProgressIndicator() }
+            item {
+                CircularProgressIndicator()
+            }
         }
+
         if (estado.errorLista != null) {
             item {
-                Text(estado.errorLista, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onReintentar) { Text("Reintentar") }
+                Text(
+                    text = estado.errorLista,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = onReintentar) {
+                    Text("Reintentar")
+                }
             }
         } else if (!estado.cargando && alertas.isEmpty()) {
-            item { Text("No tienes alertas de vencimiento.") }
+            item {
+                Text("No tienes alertas de vencimiento.")
+            }
         }
+
         items(alertas, key = { it.id }) { producto ->
             ProductCard(
                 nombreProducto = producto.nombre,
                 categoria = producto.categoria,
                 cantidad = producto.cantidad,
-                diasRestantes = diasParaVencer(producto.fechaVencimiento, estado.fechaHoy)
+                diasRestantes = diasParaVencer(
+                    producto.fechaVencimiento,
+                    estado.fechaHoy
+                ),
+                estadoServidor = estado.estadoDe(producto)
             )
         }
     }

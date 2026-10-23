@@ -158,7 +158,13 @@ fun ProductsScreen(
                             onClick = { consumirId = producto.id },
                             enabled = habilitado
                         ) {
-                            Text("Consumido")
+                            Text(
+                                if (estado.eliminandoId == producto.id && estado.marcandoConsumido) {
+                                    "Marcando…"
+                                } else {
+                                    "Consumido"
+                                }
+                            )
                         }
                     }
 
@@ -174,7 +180,7 @@ fun ProductsScreen(
                         enabled = habilitado
                     ) {
                         Text(
-                            text = if (estado.eliminandoId == producto.id) {
+                            text = if (estado.eliminandoId == producto.id && !estado.marcandoConsumido) {
                                 "Eliminando…"
                             } else {
                                 "Eliminar"

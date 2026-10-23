@@ -13,6 +13,7 @@ data class ProductosUiState(
     val cargando: Boolean = true,
     val guardando: Boolean = false,
     val eliminandoId: Long? = null,
+    val marcandoConsumido: Boolean = false,
     val errores: ErroresProducto = ErroresProducto(),
     val errorLista: String? = null,
     val errorFormulario: String? = null,

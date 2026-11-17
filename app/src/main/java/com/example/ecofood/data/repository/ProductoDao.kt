@@ -13,6 +13,9 @@ interface ProductoDao {
     @Query("SELECT * FROM productos ORDER BY fechaVencimiento ASC, id ASC")
     fun getProductos(): Flow<List<Producto>>
 
+    @Query("SELECT * FROM productos ORDER BY fechaVencimiento ASC, id ASC")
+    suspend fun listarParaAvisos(): List<Producto>
+
     @Insert
     suspend fun insertar(producto: Producto): Long
 

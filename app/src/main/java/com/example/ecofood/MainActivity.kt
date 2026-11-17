@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.ecofood.avisos.AvisosVencimiento
 import com.example.ecofood.data.local.AppDatabase
 import com.example.ecofood.data.remote.PreferenciasServidor
 import com.example.ecofood.data.repository.ProductoRepository
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
         val db = AppDatabase.obtenerInstancia(applicationContext)
         val preferencias = PreferenciasServidor(applicationContext)
+        AvisosVencimiento.programar(applicationContext)
 
         val factory = viewModelFactory {
             initializer {
@@ -103,6 +105,13 @@ fun EcoFoodApp(
             estado.conectando
 
     val contexto = LocalContext.current
+    var permisoAvisos by remember { mutableStateOf(AvisosVencimiento.permitidos(contexto)) }
+    val solicitarAvisos = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        permisoAvisos = concedido
+        if (concedido) AvisosVencimiento.revisarAhora(contexto)
+    }
 
     var conexionPendiente by remember {
         mutableStateOf<Pair<String, String>?>(null)
@@ -142,6 +151,7 @@ fun EcoFoodApp(
         val observer = LifecycleEventObserver { _, evento ->
             if (evento == Lifecycle.Event.ON_RESUME) {
                 viewModel.actualizarFecha()
+                permisoAvisos = AvisosVencimiento.permitidos(contexto)
             }
         }
 
@@ -155,6 +165,7 @@ fun EcoFoodApp(
     LaunchedEffect(estado.guardadoId) {
         if (estado.guardadoId != null) {
             viewModel.consumirGuardado()
+            AvisosVencimiento.revisarAhora(contexto)
             editarId = null
             rutaActual = "products"
         }
@@ -237,7 +248,13 @@ fun EcoFoodApp(
             "notifications" -> NotificationsScreen(
                 estado = estado,
                 modifier = modifier,
-                onReintentar = { viewModel.cargarProductos() }
+                onReintentar = { viewModel.cargarProductos() },
+                avisosPermitidos = permisoAvisos,
+                onActivarAvisos = {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        solicitarAvisos.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
             )
 
             "profile" -> ProfileScreen(

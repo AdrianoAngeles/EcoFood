@@ -54,8 +54,21 @@ class ProductoViewModel(
         }
 
         carga = viewModelScope.launch {
+            var errorActualizacion: String? = null
+
             try {
-                if (refrescar) repositorio.refrescar()
+                if (refrescar) {
+                    try {
+                        repositorio.refrescar()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        errorActualizacion = mensajeError(
+                            error,
+                            "No se pudieron cargar los productos. Intenta de nuevo."
+                        )
+                    }
+                }
 
                 repositorio.inventario.collect { inventario ->
                     _uiState.update {
@@ -66,9 +79,11 @@ class ProductoViewModel(
                             nombreUsuario = inventario.nombreUsuario,
                             correoUsuario = inventario.correoUsuario,
                             cargando = false,
-                            errorLista = null
+                            errorLista = errorActualizacion
                         )
                     }
+
+                    errorActualizacion = null
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -180,7 +195,6 @@ class ProductoViewModel(
         } else {
             alternativa
         }
-
     fun marcarConsumido(producto: Producto) {
         if (
             _uiState.value.eliminandoId != null ||
@@ -190,7 +204,10 @@ class ProductoViewModel(
         ) return
 
         _uiState.update {
-            it.copy(eliminandoId = producto.id)
+            it.copy(
+                eliminandoId = producto.id,
+                marcandoConsumido = true
+            )
         }
 
         viewModelScope.launch {
@@ -199,7 +216,6 @@ class ProductoViewModel(
 
                 _uiState.update {
                     it.copy(
-                        eliminandoId = null,
                         mensaje = "Producto marcado como consumido en el servidor."
                     )
                 }
@@ -208,11 +224,17 @@ class ProductoViewModel(
             } catch (error: Exception) {
                 _uiState.update {
                     it.copy(
-                        eliminandoId = null,
                         mensaje = mensajeError(
                             error,
                             "No se pudo marcar el producto."
                         )
+                    )
+                }
+            } finally {
+                _uiState.update {
+                    it.copy(
+                        eliminandoId = null,
+                        marcandoConsumido = false
                     )
                 }
             }

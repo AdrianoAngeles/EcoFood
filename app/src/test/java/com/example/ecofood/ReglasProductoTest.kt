@@ -15,13 +15,18 @@ import java.util.TimeZone
 
 class ReglasProductoTest {
     @Test
-    fun respetaLosLimitesDeCincoDiasYNoMarcaHoyComoVencido() {
+    fun respetaElLimiteDeTreintaDiasYNoMarcaHoyComoVencido() {
         val hoy = "2026-10-04"
+
         assertEquals(EstadoProducto.VENCIDO, calcularEstado(diasParaVencer("2026-10-03", hoy)))
         assertEquals(EstadoProducto.POR_VENCER, calcularEstado(diasParaVencer(hoy, hoy)))
         assertEquals("Vence hoy", mensajeVencimiento(diasParaVencer(hoy, hoy)))
-        assertEquals(EstadoProducto.POR_VENCER, calcularEstado(diasParaVencer("2026-10-09", hoy)))
-        assertEquals(EstadoProducto.VIGENTE, calcularEstado(diasParaVencer("2026-10-10", hoy)))
+
+        // A los 30 días todavía está próximo a vencer.
+        assertEquals(EstadoProducto.POR_VENCER, calcularEstado(diasParaVencer("2026-11-03", hoy)))
+
+        // A los 31 días está vigente.
+        assertEquals(EstadoProducto.VIGENTE, calcularEstado(diasParaVencer("2026-11-04", hoy)))
     }
 
     @Test

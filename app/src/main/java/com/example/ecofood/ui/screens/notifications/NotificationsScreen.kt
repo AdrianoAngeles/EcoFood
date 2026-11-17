@@ -21,7 +21,9 @@ import com.example.ecofood.ui.screens.products.ProductosUiState
 fun NotificationsScreen(
     estado: ProductosUiState,
     modifier: Modifier = Modifier,
-    onReintentar: () -> Unit = {}
+    onReintentar: () -> Unit = {},
+    avisosPermitidos: Boolean = true,
+    onActivarAvisos: () -> Unit = {}
 ) {
     val alertas = estado.productos.filter {
         estado.estadoDe(it) in listOf(
@@ -42,6 +44,16 @@ fun NotificationsScreen(
                 color = MaterialTheme.colorScheme.primary
             )
             Text("Revisa los alimentos próximos a vencer y los vencidos.")
+            Text(
+                if (estado.conexion == null) "Inventario de este dispositivo"
+                else "Inventario del servidor · usuario ${estado.conexion.idUsuario}"
+            )
+            if (!avisosPermitidos) {
+                Text("Activa los avisos para recibir recordatorios aunque cierres la app.")
+                TextButton(onClick = onActivarAvisos) { Text("Activar avisos") }
+            } else {
+                Text("Recibirás un aviso si algún alimento vence en los próximos 3 días.")
+            }
         }
 
         if (estado.cargando) {

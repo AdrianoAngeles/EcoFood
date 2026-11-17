@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +14,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +45,19 @@ fun ProductsScreen(
     }
     var consumirId by rememberSaveable {
         mutableStateOf<Long?>(null)
+    }
+    var busqueda by rememberSaveable { mutableStateOf("") }
+    var filtro by rememberSaveable { mutableStateOf("Todos") }
+    val productosVisibles = estado.productos.filter { producto ->
+        val coincideNombre = producto.nombre.contains(busqueda.trim(), ignoreCase = true)
+        val coincideEstado = when (filtro) {
+            "Por vencer" -> estado.estadoDe(producto) == EstadoProducto.POR_VENCER
+            "Vencidos" -> estado.estadoDe(producto) == EstadoProducto.VENCIDO
+            "Vigentes" -> estado.estadoDe(producto) == EstadoProducto.VIGENTE
+            "Consumidos" -> estado.estadoDe(producto) == EstadoProducto.CONSUMIDO
+            else -> true
+        }
+        coincideNombre && coincideEstado
     }
 
     val productoConsumir = estado.productos.firstOrNull {
@@ -97,6 +114,31 @@ fun ProductsScreen(
             }
         }
 
+        item {
+            OutlinedTextField(
+                value = busqueda,
+                onValueChange = { busqueda = it },
+                label = { Text("Buscar alimento") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Todos", "Por vencer", "Vencidos", "Vigentes", "Consumidos").forEach { opcion ->
+                    FilterChip(
+                        selected = filtro == opcion,
+                        onClick = { filtro = opcion },
+                        label = { Text(opcion) }
+                    )
+                }
+            }
+        }
+
         if (estado.cargando) {
             item {
                 CircularProgressIndicator()
@@ -117,9 +159,11 @@ fun ProductsScreen(
             item {
                 Text("Todavía no tienes productos. Agrega tu primer alimento.")
             }
+        } else if (!estado.cargando && productosVisibles.isEmpty()) {
+            item { Text("No se encontraron alimentos con esa búsqueda o filtro.") }
         }
 
-        items(estado.productos, key = { it.id }) { producto ->
+        items(productosVisibles, key = { it.id }) { producto ->
             Column {
                 ProductCard(
                     nombreProducto = producto.nombre,
